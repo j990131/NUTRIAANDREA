@@ -57,7 +57,7 @@ body {
     color: var(--text-dark);
     line-height: 1.6;
     overflow-x: hidden;
-    cursor: url("images/hero.png") 16 16, auto;
+    cursor: url("images/puntero.png") 0 0, auto;
 }
 
 /* Tipografía Avanzada */
