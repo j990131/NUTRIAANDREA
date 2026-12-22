@@ -5,7 +5,26 @@
 document.addEventListener('DOMContentLoaded', () => {
     initMobileMenu();
     initFAQAccordion();
+    initRevealLines();
+    initDiagnosticoSeguridad();
+    initCedula();
+    initFormasScroll();
 });
+
+/*
+ * Esta página puede correr dentro de un marco con una política de seguridad
+ * que bloquee conexiones salientes. Cuando eso pasa, el navegador solo dice
+ * "Failed to fetch", que no indica la causa. Aquí anotamos la regla concreta
+ * para poder mostrarla si el envío falla.
+ */
+let ultimaReglaBloqueante = null;
+
+function initDiagnosticoSeguridad() {
+    document.addEventListener('securitypolicyviolation', evento => {
+        ultimaReglaBloqueante = (evento.effectiveDirective || evento.violatedDirective) +
+            ' bloquea ' + (evento.blockedURI || 'el destino');
+    });
+}
 
 /* ==========================================================================
    1. NAVEGACIÓN Y MENÚ MÓVIL
@@ -50,437 +69,156 @@ function initMobileMenu() {
 }
 
 /* ==========================================================================
-   2. PESTAÑAS DE HERRAMIENTAS (IMC / CALORÍAS)
+   2. LISTA DE ESPERA (ENVÍO A HOJA DE CÁLCULO + CORREO)
    ========================================================================== */
 
-function switchTool(toolName) {
-    const tabBmi = document.getElementById('tab-btn-bmi');
-    const tabCalories = document.getElementById('tab-btn-calories');
-    const toolBmi = document.getElementById('tool-bmi');
-    const toolCalories = document.getElementById('tool-calories');
+/*
+ * Pega aquí la URL del Web App de Google Apps Script (termina en /exec).
+ * El correo de destino vive dentro del script, nunca en esta página,
+ * así que no queda expuesto en el código fuente del sitio.
+ */
+const WAITLIST_ENDPOINT = 'https://script.google.com/macros/s/AKfycbwb4EPCTvUcDIb_f2WVSxInA_wQH7dARBpYCdSuCaXHwdz6urTJ_EHJgRW2_AlJdD4r/exec';
 
-    if (toolName === 'bmi') {
-        tabBmi.classList.add('active');
-        tabCalories.classList.remove('active');
-        toolBmi.classList.add('active');
-        toolCalories.classList.remove('active');
-    } else {
-        tabBmi.classList.remove('active');
-        tabCalories.classList.add('active');
-        toolBmi.classList.remove('active');
-        toolCalories.classList.add('active');
-    }
-}
-
-/* ==========================================================================
-   3. CALCULADORA DE IMC (ÍNDICE DE MASA CORPORAL)
-   ========================================================================== */
-
-function calculateBMI(event) {
+function handleWaitlist(event) {
     event.preventDefault();
 
-    const weight = parseFloat(document.getElementById('bmi-weight').value);
-    const height = parseFloat(document.getElementById('bmi-height').value) / 100; // a metros
-
-    if (weight > 0 && height > 0) {
-        const bmi = (weight / (height * height)).toFixed(1);
-        
-        // Elementos visuales
-        const placeholder = document.getElementById('bmi-placeholder');
-        const display = document.getElementById('bmi-display');
-        const bmiValue = document.getElementById('bmi-value');
-        const bmiStatus = document.getElementById('bmi-status');
-        const bmiFeedback = document.getElementById('bmi-feedback-text');
-        const marker = document.getElementById('bmi-marker');
-
-        placeholder.classList.add('hidden');
-        display.classList.remove('hidden');
-        
-        bmiValue.textContent = bmi;
-
-        // Clasificación de IMC y cálculo de posición de marcador
-        let status = '';
-        let feedback = '';
-        let markerPos = 50; // porcentaje inicial
-
-        if (bmi < 18.5) {
-            status = 'Bajo Peso';
-            feedback = 'Tu peso corporal está por debajo de lo saludable. Te recomiendo estructurar un superávit calórico controlado y saludable enfocado en masa muscular y nutrientes esenciales.';
-            // Mapear de 10 a 18.5 -> 0% a 25%
-            markerPos = Math.max(0, Math.min(25, ((bmi - 10) / 8.5) * 25));
-            bmiStatus.style.color = '#6EB5FF';
-        } else if (bmi >= 18.5 && bmi < 25) {
-            status = 'Rango Normal (Saludable)';
-            feedback = '¡Excelente! Tu peso se encuentra en una categoría óptima y saludable. Continuar con hábitos de alimentación equilibrados y actividad física regular mantendrá este balance.';
-            // Mapear de 18.5 a 25 -> 25% a 55%
-            markerPos = 25 + (((bmi - 18.5) / 6.5) * 30);
-            bmiStatus.style.color = '#4A6B56';
-        } else if (bmi >= 25 && bmi < 30) {
-            status = 'Sobrepeso';
-            feedback = 'Tu peso se encuentra ligeramente elevado. Ajustes moderados en la ingesta calórica y entrenamiento de fuerza te ayudarán a reducir grasa corporal y ganar masa muscular de forma efectiva.';
-            // Mapear de 25 a 30 -> 55% a 80%
-            markerPos = 55 + (((bmi - 25) / 5) * 25);
-            bmiStatus.style.color = '#EED535';
-        } else {
-            status = 'Obesidad';
-            feedback = 'Un nivel de peso que puede incrementar el riesgo cardiovascular o metabólico. Te aconsejo iniciar un plan integral personalizado enfocado en desinflamar el cuerpo y construir hábitos saludables sin restricciones extremas.';
-            // Mapear de 30 a 45 -> 80% a 100%
-            markerPos = 80 + Math.min(20, (((bmi - 30) / 15) * 20));
-            bmiStatus.style.color = '#E25E5E';
-        }
-
-        bmiStatus.textContent = status;
-        bmiFeedback.textContent = feedback;
-        marker.style.left = `${markerPos}%`;
-    }
-}
-
-/* ==========================================================================
-   4. CALCULADORA DE REQUERIMIENTO CALÓRICO & MACROS
-   ========================================================================== */
-
-function calculateCalories(event) {
-    event.preventDefault();
-
-    const gender = document.getElementById('cal-gender').value;
-    const age = parseInt(document.getElementById('cal-age').value);
-    const weight = parseFloat(document.getElementById('cal-weight').value);
-    const height = parseFloat(document.getElementById('cal-height').value);
-    const activity = parseFloat(document.getElementById('cal-activity').value);
-
-    // Ecuación de Mifflin-St Jeor
-    let tmb = 0;
-    if (gender === 'male') {
-        tmb = (10 * weight) + (6.25 * height) - (5 * age) + 5;
-    } else {
-        tmb = (10 * weight) + (6.25 * height) - (5 * age) - 161;
-    }
-
-    const tdee = Math.round(tmb * activity);
-
-    // Elementos visuales
-    const placeholder = document.getElementById('calories-placeholder');
-    const display = document.getElementById('calories-display');
-    const caloriesVal = document.getElementById('calories-val');
-    
-    const carbG = document.getElementById('carb-g');
-    const proteinG = document.getElementById('protein-g');
-    const fatG = document.getElementById('fat-g');
-
-    placeholder.classList.add('hidden');
-    display.classList.remove('hidden');
-    
-    // Formatear calorías con separador de miles
-    caloriesVal.textContent = tdee.toLocaleString('es-MX');
-
-    // Macros estimados (45% Carbohidratos, 25% Proteínas, 30% Grasas)
-    const carbs = Math.round((tdee * 0.45) / 4);
-    const proteins = Math.round((tdee * 0.25) / 4);
-    const fats = Math.round((tdee * 0.30) / 9);
-
-    carbG.textContent = `${carbs}g`;
-    proteinG.textContent = `${proteins}g`;
-    fatG.textContent = `${fats}g`;
-
-    // Efecto de carga en las barras
-    setTimeout(() => {
-        document.querySelector('.fill-carbs').style.width = '45%';
-        document.querySelector('.fill-proteins').style.width = '25%';
-        document.querySelector('.fill-fats').style.width = '30%';
-    }, 100);
-}
-
-/* ==========================================================================
-   5. EXPLORADOR Y FILTRADO DE RECETAS SALUDABLES + DETALLE (MODAL)
-   ========================================================================== */
-
-const RECIPES_DATA = [
-    {
-        title: "Bowl de Avena con Frutos Rojos y Chía",
-        category: "Desayuno",
-        prepTime: "10 min",
-        calories: "320 kcal",
-        ingredients: [
-            "1/2 taza de hojuelas de avena integral",
-            "1 taza de leche de almendras sin azúcar (o de tu preferencia)",
-            "1 cucharada de semillas de chía",
-            "1/2 taza de frutos rojos mixtos (fresas, arándanos, frambuesas)",
-            "1 cucharadita de miel de abeja pura o jarabe de agave",
-            "Un toque de canela en polvo y almendras fileteadas para decorar"
-        ],
-        steps: [
-            "En una olla pequeña, mezcla la avena con la leche de almendras y la canela. Calienta a fuego medio durante 5-7 minutos hasta que espese.",
-            "Retira del fuego y añade la cucharada de semillas de chía, mezclando bien.",
-            "Sirve en un tazón hondo.",
-            "Decora con los frutos rojos frescos por encima, las almendras fileteadas y añade un hilo de miel para un toque dulce saludable."
-        ],
-        macros: { carbs: "45g", proteins: "10g", fats: "8g" }
-    },
-    {
-        title: "Salmón Glaseado con Ensalada de Quinoa",
-        category: "Almuerzo",
-        prepTime: "25 min",
-        calories: "480 kcal",
-        ingredients: [
-            "1 filete de salmón fresco (150g)",
-            "1/2 taza de quinoa cocida",
-            "1 cucharadita de aceite de oliva extra virgen",
-            "1 cucharadita de miel de abeja + 1 cucharadita de salsa de soja baja en sodio",
-            "1/2 taza de pepino cortado en cubos",
-            "1/2 taza de tomates cherry cortados por la mitad",
-            "1/4 de aguacate en cubos",
-            "Jugo de medio limón, sal y pimienta al gusto"
-        ],
-        steps: [
-            "Sazona el filete de salmón con sal y pimienta. Mezcla la miel y la soja para el glaseado.",
-            "Calienta una sartén con media cucharadita de aceite de oliva y cocina el salmón a fuego medio-alto 4 minutos por lado. Pincela con el glaseado en el último minuto.",
-            "En un bowl, combina la quinoa cocida fría con el pepino, tomates cherry, aguacate y el resto del aceite de oliva.",
-            "Añade el jugo de limón a la ensalada de quinoa y mezcla suavemente.",
-            "Sirve la ensalada de quinoa como cama y coloca el filete de salmón glaseado encima."
-        ],
-        macros: { carbs: "38g", proteins: "32g", fats: "20g" }
-    },
-    {
-        title: "Muffins Fit de Plátano y Avena",
-        category: "Postre / Snack",
-        prepTime: "20 min",
-        calories: "140 kcal por pieza",
-        ingredients: [
-            "2 plátanos muy maduros (hechos puré)",
-            "1 taza de harina de avena integral",
-            "2 huevos medianos",
-            "1 cucharadita de polvo para hornear",
-            "1 cucharadita de extracto de vainilla pura",
-            "1/4 taza de nueces picadas o chispas de chocolate amargo (85% cacao)"
-        ],
-        steps: [
-            "Precalienta el horno a 180°C y engrasa un molde para muffins.",
-            "En un bowl grande, aplasta los plátanos hasta formar un puré suave. Incorpora los huevos y la vainilla.",
-            "Agrega la harina de avena y el polvo para hornear, integrando todo de forma envolvente con una espátula.",
-            "Añade las nueces picadas o chispas de chocolate a la mezcla.",
-            "Distribuye la masa equitativamente en el molde para muffins.",
-            "Hornea por 15-18 minutos o hasta que al introducir un palillo, este salga completamente limpio."
-        ],
-        macros: { carbs: "22g", proteins: "4g", fats: "5g" }
-    }
-];
-
-function filterRecipes(category) {
-    const cards = document.querySelectorAll('#recipes-grid .recipe-card');
-    const buttons = document.querySelectorAll('.recipe-filters .filter-btn');
-
-    // Actualizar botones de filtro activos
-    buttons.forEach(btn => {
-        const text = btn.textContent.toLowerCase();
-        if (category === 'all' && text.includes('todas')) {
-            btn.classList.add('active');
-        } else if (category === 'desayuno' && text.includes('desayunos')) {
-            btn.classList.add('active');
-        } else if (category === 'almuerzo' && text.includes('almuerzos')) {
-            btn.classList.add('active');
-        } else if (category === 'postre' && text.includes('snacks')) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
-    });
-
-    // Ocultar / Mostrar recetas con animación
-    cards.forEach(card => {
-        const cardCat = card.getAttribute('data-category');
-        if (category === 'all' || cardCat === category) {
-            card.style.display = 'block';
-            setTimeout(() => card.style.opacity = '1', 50);
-        } else {
-            card.style.opacity = '0';
-            setTimeout(() => card.style.display = 'none', 300);
-        }
-    });
-}
-
-function openRecipeModal(index) {
-    const recipe = RECIPES_DATA[index];
-    const modal = document.getElementById('recipe-modal');
-    const body = document.getElementById('modal-content-body');
-
-    if (!recipe || !modal || !body) return;
-
-    // Crear contenido dinámico del modal
-    let ingredientsHTML = '';
-    recipe.ingredients.forEach(ing => {
-        ingredientsHTML += `<li><i class="fa-solid fa-carrot"></i> ${ing}</li>`;
-    });
-
-    let stepsHTML = '';
-    recipe.steps.forEach((step, idx) => {
-        stepsHTML += `<li><span class="step-num">${idx + 1}</span> <span>${step}</span></li>`;
-    });
-
-    body.innerHTML = `
-        <div class="modal-recipe-header">
-            <span class="modal-recipe-category">${recipe.category}</span>
-            <h3 class="modal-recipe-title">${recipe.title}</h3>
-            <div class="modal-recipe-meta">
-                <span><i class="fa-regular fa-clock"></i> Tiempo: ${recipe.prepTime}</span>
-                <span><i class="fa-solid fa-fire"></i> Calorías: ${recipe.calories}</span>
-            </div>
-        </div>
-        
-        <div class="modal-recipe-details">
-            <div>
-                <h4>Ingredientes necesarios</h4>
-                <ul class="ingredients-list">
-                    ${ingredientsHTML}
-                </ul>
-            </div>
-            
-            <div>
-                <h4>Instrucciones de Preparación</h4>
-                <ol class="steps-list">
-                    ${stepsHTML}
-                </ol>
-            </div>
-            
-            <div class="modal-recipe-macros">
-                <div class="macro-item">
-                    <span class="macro-val">${recipe.macros.carbs}</span>
-                    <span class="macro-lbl">Carbohidratos</span>
-                </div>
-                <div class="macro-item">
-                    <span class="macro-val">${recipe.macros.proteins}</span>
-                    <span class="macro-lbl">Proteínas</span>
-                </div>
-                <div class="macro-item">
-                    <span class="macro-val">${recipe.macros.fats}</span>
-                    <span class="macro-lbl">Grasas</span>
-                </div>
-            </div>
-        </div>
-    `;
-
-    modal.classList.add('active');
-    document.body.style.overflow = 'hidden'; // Detener scroll de fondo
-}
-
-function closeRecipeModal() {
-    const modal = document.getElementById('recipe-modal');
-    if (modal) {
-        modal.classList.remove('active');
-        document.body.style.overflow = 'auto'; // Restaurar scroll
-    }
-}
-
-/* ==========================================================================
-   6. CARRUSEL DE TESTIMONIOS (SLIDER)
-   ========================================================================== */
-
-let currentTestimonialIndex = 0;
-
-function updateTestimonialSlider() {
-    const items = document.querySelectorAll('#testimonial-slider .testimonial-item');
-    const dots = document.querySelectorAll('#slider-dots .dot');
-
-    items.forEach((item, idx) => {
-        if (idx === currentTestimonialIndex) {
-            item.classList.add('active');
-        } else {
-            item.classList.remove('active');
-        }
-    });
-
-    dots.forEach((dot, idx) => {
-        if (idx === currentTestimonialIndex) {
-            dot.classList.add('active');
-        } else {
-            dot.classList.remove('active');
-        }
-    });
-}
-
-function nextTestimonial() {
-    const items = document.querySelectorAll('#testimonial-slider .testimonial-item');
-    currentTestimonialIndex = (currentTestimonialIndex + 1) % items.length;
-    updateTestimonialSlider();
-}
-
-function prevTestimonial() {
-    const items = document.querySelectorAll('#testimonial-slider .testimonial-item');
-    currentTestimonialIndex = (currentTestimonialIndex - 1 + items.length) % items.length;
-    updateTestimonialSlider();
-}
-
-function goToTestimonial(index) {
-    currentTestimonialIndex = index;
-    updateTestimonialSlider();
-}
-
-/* ==========================================================================
-   7. FORMULARIO E INTERACTIVIDAD DE BOOKING (AGENDADO SIMULADO)
-   ========================================================================== */
-
-function handleBooking(event) {
-    event.preventDefault();
-
-    const name = document.getElementById('book-name').value;
-    const email = document.getElementById('book-email').value;
-    const dateInput = document.getElementById('book-date').value;
-    const time = document.getElementById('book-time').value;
-    const serviceSelect = document.getElementById('book-service');
-    const serviceName = serviceSelect.options[serviceSelect.selectedIndex].text;
-
-    // Convertir fecha a formato amigable en español
-    const dateObj = new Date(dateInput);
-    // Ajustar por desfase horario local para evitar cambio de fecha al convertir
-    dateObj.setMinutes(dateObj.getMinutes() + dateObj.getTimezoneOffset());
-    const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-    const dateString = dateObj.toLocaleDateString('es-MX', options);
-
-    // Elementos de pantalla de éxito
-    const form = document.getElementById('appointment-form');
-    const successView = document.getElementById('booking-success');
+    const form = document.getElementById('waitlist-form');
+    const successView = document.getElementById('waitlist-success');
     const successPatient = document.getElementById('success-patient');
-    const successDate = document.getElementById('success-date');
-    const successTime = document.getElementById('success-time');
-    const whatsappBtn = document.getElementById('whatsapp-confirm-btn');
+    const errorBox = document.getElementById('waitlist-error');
+    const submitBtn = document.getElementById('waitlist-submit');
 
-    if (name && dateInput && time) {
-        // Asignar valores dinámicos en la pantalla de éxito
-        successPatient.textContent = name;
-        successDate.textContent = dateString;
-        successTime.textContent = time;
-
-        // Construir URL de WhatsApp con el número de Andrea (6643176717 con prefijo de México 52)
-        const whatsappPhone = "526643176717";
-        const messageText = `Hola Lic. Andrea Otañez, me gustaría agendar una cita. Aquí están mis detalles:\n\nNombre: ${name}\nCorreo: ${email}\nServicio: ${serviceName}\nFecha: ${dateString}\nHorario: ${time}\n\n¡Quedo atento(a) a su confirmación!`;
-        const whatsappUrl = `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(messageText)}`;
-
-        // Asignar URL al botón de confirmación
-        if (whatsappBtn) {
-            whatsappBtn.href = whatsappUrl;
-        }
-
-        // Ocultar formulario e insertar pantalla de éxito
-        form.classList.add('hidden');
-        successView.classList.remove('hidden');
-
-        // Redirección automática elegante tras 1.2 segundos para excelente experiencia
-        setTimeout(() => {
-            window.open(whatsappUrl, '_blank');
-        }, 1200);
+    // La trampa anti-spam solo la rellenan los bots: cortamos en silencio.
+    if (form.elements.website.value.trim() !== '') {
+        return;
     }
+
+    const payload = {
+        // Identificador único del envío: si hay que reintentar, el servidor
+        // reconoce el id repetido y no escribe la fila dos veces.
+        id: nuevoIdDeEnvio(),
+        nombre: form.elements.nombre.value.trim(),
+        telefono: form.elements.telefono.value.trim(),
+        tipo_consulta: form.elements.tipo_consulta.value,
+        motivo: form.elements.motivo.value.trim(),
+        origen: window.location.href
+    };
+
+    if (!payload.nombre || !payload.telefono || !payload.tipo_consulta || !payload.motivo) {
+        return;
+    }
+
+    const originalLabel = submitBtn.innerHTML;
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = 'Enviando&hellip;';
+    errorBox.classList.add('hidden');
+
+    sendWaitlistEntry(payload)
+        .then(() => {
+            successPatient.textContent = payload.nombre;
+            form.classList.add('hidden');
+            successView.classList.remove('hidden');
+            successView.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        })
+        .catch(error => {
+            const motivo = error && (error.message || error.name) || 'error desconocido';
+            const detalle = ' (' + motivo + (ultimaReglaBloqueante ? ' · ' + ultimaReglaBloqueante : '') + ')';
+            errorBox.textContent = 'No pudimos guardar tu registro en este momento. ' +
+                'Vuelve a intentarlo en unos minutos.' + detalle;
+            errorBox.classList.remove('hidden');
+        })
+        .finally(() => {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalLabel;
+        });
 }
 
-function resetBookingForm() {
-    const form = document.getElementById('appointment-form');
-    const successView = document.getElementById('booking-success');
+/** Identificador único por envío, para que un reintento no duplique la fila. */
+function nuevoIdDeEnvio() {
+    try {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+    } catch (error) { /* navegador sin crypto: seguimos con el respaldo */ }
+    return 'r-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+/*
+ * Envía el registro al Web App de Apps Script.
+ *
+ * Se intenta en dos pasos porque esta página puede correr dentro de un marco
+ * aislado donde la respuesta del servidor no siempre se puede leer:
+ *
+ *   1. Petición normal. Es la única que permite leer la respuesta y detectar
+ *      un rechazo del servidor (por ejemplo, campos inválidos).
+ *   2. Si la primera falla por la política de origen cruzado, se reenvía sin
+ *      leer la respuesta. El registro llega igual; el id del paso anterior
+ *      evita que se escriba dos veces.
+ *
+ * Si el entorno bloquea toda conexión saliente (como la vista previa de un
+ * editor), ambos pasos fallan y se muestra el error: nunca se confirma un
+ * registro que no salió del navegador.
+ *
+ * En ambos casos usamos application/x-www-form-urlencoded a propósito: es una
+ * "simple request", así el navegador no dispara el preflight OPTIONS que
+ * Apps Script no responde.
+ */
+function sendWaitlistEntry(payload) {
+    if (!WAITLIST_ENDPOINT || WAITLIST_ENDPOINT.indexOf('http') !== 0) {
+        return Promise.reject(new Error('lista de espera sin configurar'));
+    }
+
+    const cuerpo = new URLSearchParams(payload);
+
+    return enviarLeyendoRespuesta(cuerpo).catch(error => {
+        // Un rechazo explícito del servidor no se reintenta: reenviar no lo arregla.
+        if (error && error.rechazoDelServidor) {
+            throw error;
+        }
+        return enviarSinLeerRespuesta(cuerpo);
+    });
+}
+
+/** Paso 1: petición normal, con lectura de la respuesta. */
+function enviarLeyendoRespuesta(cuerpo) {
+    // window.fetch y no fetch a secas: garantiza el receptor correcto aunque
+    // el entorno haya envuelto la función.
+    return window.fetch(WAITLIST_ENDPOINT, { method: 'POST', body: cuerpo })
+        .then(response => {
+            if (!response.ok) {
+                throw new Error('respuesta ' + response.status);
+            }
+            return response.json().catch(() => ({ ok: true }));
+        })
+        .then(resultado => {
+            if (resultado && resultado.ok === false) {
+                const fallo = new Error(resultado.error || 'registro rechazado');
+                fallo.rechazoDelServidor = true;
+                throw fallo;
+            }
+            return resultado;
+        });
+}
+
+/** Paso 2: reenvío sin leer la respuesta, para saltar la política de origen cruzado. */
+function enviarSinLeerRespuesta(cuerpo) {
+    return window.fetch(WAITLIST_ENDPOINT, { method: 'POST', mode: 'no-cors', body: cuerpo })
+        .then(() => ({ ok: true, sinConfirmar: true }));
+}
+
+function resetWaitlistForm() {
+    const form = document.getElementById('waitlist-form');
+    const successView = document.getElementById('waitlist-success');
 
     form.reset();
     form.classList.remove('hidden');
     successView.classList.add('hidden');
+    document.getElementById('waitlist-error').classList.add('hidden');
+    form.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 /* ==========================================================================
-   8. ACORDEÓN DE PREGUNTAS FRECUENTES (FAQ)
+   3. ACORDEÓN DE PREGUNTAS FRECUENTES (FAQ)
    ========================================================================== */
 
 function initFAQAccordion() {
@@ -508,3 +246,264 @@ function initFAQAccordion() {
 }
 
 
+
+/* ==========================================================================
+   4. APARICIÓN AL HACER SCROLL (LÍNEA POR LÍNEA)
+   ========================================================================== */
+
+/*
+ * Dos tipos de elementos aparecen al entrar en pantalla:
+ *   - data-reveal-lines: el texto se parte en líneas, y cada línea sube y
+ *     aparece después de la anterior.
+ *   - data-reveal-block: la pieza completa (botones, tarjetas) aparece de una vez.
+ * Todo pasa por una misma fila de espera, así que el orden es natural:
+ * etiqueta → título → párrafo línea por línea → botones.
+ */
+const PASO_ENTRE_LINEAS = 240;   // ms entre una línea y la siguiente
+const ESPERA_MAXIMA = 2000;      // tope de espera en la fila: al bajar rápido no se acumula retraso
+
+let filaLibreEn = 0;
+
+function initRevealLines() {
+    const elementos = Array.from(document.querySelectorAll('[data-reveal-lines], [data-reveal-block]'));
+    if (!elementos.length) return;
+
+    const menosMovimiento = window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (menosMovimiento || !('IntersectionObserver' in window)) return;
+
+    elementos.forEach(el => {
+        if (el.hasAttribute('data-reveal-lines')) partirEnPalabras(el);
+    });
+    // El estado oculto se aplica sin transición: si se animara, lo que ya está
+    // en pantalla se desvanecería hacia afuera antes de volver a aparecer
+    const raiz = document.documentElement;
+    raiz.classList.add('rl-preparando', 'rl-activo');
+    void raiz.offsetHeight;   // obliga al navegador a aplicar el estado oculto ya
+    raiz.classList.remove('rl-preparando');
+
+    const observador = new IntersectionObserver(entradas => {
+        entradas
+            .filter(entrada => entrada.isIntersecting)
+            .map(entrada => entrada.target)
+            // Orden del documento: lo que está antes aparece primero
+            .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1)
+            .forEach(el => {
+                observador.unobserve(el);
+                mostrar(el);
+            });
+    // Basta con que el elemento asome por encima del 92 % de la pantalla.
+    // Con un umbral de porcentaje, un bloque pegado al borde inferior (como los
+    // botones del hero en móvil) nunca llegaba a mostrarse sin hacer scroll.
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0 });
+
+    // Las líneas dependen de la tipografía final: esperamos a que cargue
+    esperarTipografia().then(() => elementos.forEach(el => observador.observe(el)));
+}
+
+/** Resuelve cuando cargó la tipografía, o a los 800 ms como máximo. */
+function esperarTipografia() {
+    const tope = new Promise(resolve => setTimeout(resolve, 800));
+    const fuentes = document.fonts && document.fonts.ready ? document.fonts.ready : tope;
+    return Promise.race([fuentes, tope]);
+}
+
+/** Programa la aparición de un elemento al final de la fila. */
+function mostrar(el) {
+    const ahora = performance.now();
+    let inicio = Math.max(ahora, filaLibreEn);
+    if (inicio - ahora > ESPERA_MAXIMA) inicio = ahora + ESPERA_MAXIMA;
+
+    const lineas = el.hasAttribute('data-reveal-lines') ? agruparEnLineas(el) : [[el]];
+    const espera = inicio - ahora;
+
+    lineas.forEach((linea, k) => {
+        const retraso = Math.round(espera + k * PASO_ENTRE_LINEAS) + 'ms';
+        linea.forEach(nodo => { nodo.style.transitionDelay = retraso; });
+    });
+
+    filaLibreEn = inicio + lineas.length * PASO_ENTRE_LINEAS;
+    el.classList.add('rl-visible');
+}
+
+/*
+ * Agrupa las palabras por la línea visual en que quedaron. Compara el centro
+ * vertical de cada palabra, con tolerancia de media línea, para que un ícono
+ * más chico no se cuente como línea aparte.
+ */
+function agruparEnLineas(el) {
+    const lineas = [];
+    let centroLinea = null;
+    let tolerancia = 0;
+
+    el.querySelectorAll('.rw').forEach(palabra => {
+        const caja = palabra.getBoundingClientRect();
+        const centro = caja.top + caja.height / 2;
+        if (centroLinea === null || Math.abs(centro - centroLinea) > tolerancia) {
+            lineas.push([]);
+            centroLinea = centro;
+            tolerancia = Math.max(4, caja.height / 2);
+        }
+        lineas[lineas.length - 1].push(palabra);
+    });
+    return lineas;
+}
+
+/*
+ * Envuelve cada palabra del elemento en <span class="rw">, respetando las
+ * etiquetas internas (negritas, íconos). Los espacios quedan como texto,
+ * así que copiar y leer con lector de pantalla no cambia.
+ * Es idempotente: si el elemento ya se partió, devuelve lo que hay.
+ */
+function partirEnPalabras(el) {
+    if (el.dataset.revealListo === '1') {
+        return Array.from(el.querySelectorAll('.rw'));
+    }
+
+    const nodosTexto = [];
+    const recorrido = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (recorrido.nextNode()) nodosTexto.push(recorrido.currentNode);
+
+    nodosTexto.forEach(nodo => {
+        if (!nodo.textContent.trim()) return;
+        const fragmento = document.createDocumentFragment();
+        nodo.textContent.split(/(\s+)/).forEach(parte => {
+            if (!parte) return;
+            if (/^\s+$/.test(parte)) {
+                fragmento.appendChild(document.createTextNode(parte));
+                return;
+            }
+            const palabra = document.createElement('span');
+            palabra.className = 'rw';
+            palabra.textContent = parte;
+            fragmento.appendChild(palabra);
+        });
+        nodo.replaceWith(fragmento);
+    });
+
+    // Los íconos aparecen junto con las palabras
+    el.querySelectorAll('i').forEach(icono => icono.classList.add('rw'));
+    el.dataset.revealListo = '1';
+
+    // querySelectorAll devuelve el orden del documento: el orden de lectura
+    return Array.from(el.querySelectorAll('.rw'));
+}
+
+
+/* ==========================================================================
+   5. CÉDULA PROFESIONAL (VISOR CON MARCA DE AGUA)
+   ========================================================================== */
+
+/*
+ * El botón del pie es un enlace a la imagen: si el navegador no tiene
+ * <dialog>, la abre directamente. Si lo tiene, la muestra en un visor
+ * encima de la página. Tocar la imagen acerca justo donde se tocó, para
+ * leer la letra chica en el celular; otro toque la vuelve a mostrar completa.
+ */
+function initCedula() {
+    const boton = document.getElementById('cedula-btn');
+    const dialogo = document.getElementById('cedula-dialog');
+    if (!boton || !dialogo || typeof dialogo.showModal !== 'function') return;
+
+    const visor = document.getElementById('cedula-visor');
+    const imagen = document.getElementById('cedula-img');
+
+    boton.addEventListener('click', evento => {
+        evento.preventDefault();
+        visor.classList.remove('ampliada');
+        dialogo.showModal();
+        visor.scrollTo(0, 0);
+    });
+
+    document.getElementById('cedula-cerrar').addEventListener('click', () => dialogo.close());
+
+    // Un clic en el fondo oscuro (fuera del visor) también cierra
+    dialogo.addEventListener('click', evento => {
+        if (evento.target === dialogo) dialogo.close();
+    });
+
+    imagen.addEventListener('click', evento => {
+        const caja = imagen.getBoundingClientRect();
+        const x = (evento.clientX - caja.left) / caja.width;
+        const y = (evento.clientY - caja.top) / caja.height;
+        const ampliar = !visor.classList.contains('ampliada');
+
+        visor.classList.toggle('ampliada', ampliar);
+        if (ampliar) {
+            // Centra en el visor el punto que se tocó
+            visor.scrollLeft = x * imagen.clientWidth - visor.clientWidth / 2;
+            visor.scrollTop = y * imagen.clientHeight - visor.clientHeight / 2;
+        }
+    });
+}
+
+
+/* ==========================================================================
+   6. FORMAS DECORATIVAS: MÁS MOVIMIENTO AL HACER SCROLL
+   ========================================================================== */
+
+/*
+ * Las formas flotan todo el tiempo con una animación CSS. Además, cada forma
+ * con data-parallax se desplaza y gira según dónde está su sección en la
+ * pantalla. El valor es la velocidad: positivo, la forma va más lento que la
+ * página (parece estar al fondo); negativo, va más rápido.
+ * El resultado se escribe en --deco-y y --deco-r, que el CSS aplica con las
+ * propiedades translate y rotate: se suman a la flotación sin pisarla.
+ * Con «reducir movimiento» activado en el dispositivo no se aplica.
+ */
+const PARALAJE_TOPE_PX = 200;     // desplazamiento máximo, hacia arriba o hacia abajo
+const PARALAJE_TOPE_GRADOS = 12;  // giro máximo
+const PARALAJE_GIRO = 0.05;       // grados por cada píxel que se aleja la sección del centro
+
+function initFormasScroll() {
+    const formas = Array.from(document.querySelectorAll('[data-parallax]'));
+    if (!formas.length) return;
+
+    const menosMovimiento = window.matchMedia ?
+        window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    // Se mide la sección y no la forma: la forma se mueve, la sección no
+    const secciones = formas.map(forma => forma.closest('section') || forma.parentElement);
+    let pendiente = false;
+
+    function actualizar() {
+        pendiente = false;
+        const quieto = menosMovimiento && menosMovimiento.matches;
+        const centroPantalla = window.innerHeight / 2;
+        // En pantallas angostas el recorrido es menor, para no tapar el texto
+        const escala = Math.min(1, Math.max(0.45, window.innerWidth / 1200));
+
+        formas.forEach((forma, i) => {
+            if (quieto) {
+                forma.style.removeProperty('--deco-y');
+                forma.style.removeProperty('--deco-r');
+                return;
+            }
+            const caja = secciones[i].getBoundingClientRect();
+            // Positiva si la sección todavía está abajo; negativa si ya pasó
+            const distancia = caja.top + caja.height / 2 - centroPantalla;
+            const velocidad = parseFloat(forma.dataset.parallax) || 0;
+            const y = limitar(-distancia * velocidad * escala, PARALAJE_TOPE_PX);
+            const giro = limitar(distancia * velocidad * PARALAJE_GIRO, PARALAJE_TOPE_GRADOS);
+            forma.style.setProperty('--deco-y', y.toFixed(1) + 'px');
+            forma.style.setProperty('--deco-r', giro.toFixed(2) + 'deg');
+        });
+    }
+
+    // Un cálculo por cuadro como máximo, aunque el scroll dispare muchos eventos
+    function pedirCuadro() {
+        if (pendiente) return;
+        pendiente = true;
+        requestAnimationFrame(actualizar);
+    }
+
+    window.addEventListener('scroll', pedirCuadro, { passive: true });
+    window.addEventListener('resize', pedirCuadro);
+    if (menosMovimiento && menosMovimiento.addEventListener) {
+        menosMovimiento.addEventListener('change', pedirCuadro);
+    }
+    actualizar();
+}
+
+function limitar(valor, tope) {
+    return Math.max(-tope, Math.min(tope, valor));
+}
